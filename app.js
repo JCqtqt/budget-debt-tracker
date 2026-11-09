@@ -292,26 +292,65 @@
     const items = [];
     for (const t of S.transactions) {
       const inc = catType(t.category) === 'Income';
-      items.push({ date: t.date, uid: t.uid, kind: 'tx', dir: inc ? 'in' : 'out', title: t.description || t.category,
+      items.push({ cat: t.category || 'Uncategorized', n: num(t.amount), date: t.date, uid: t.uid, kind: 'tx', dir: inc ? 'in' : 'out', title: t.description || t.category,
         sub: [t.category, t.account, fmtDate(t.date)].filter(Boolean).join(' · '), amt: (inc ? '+' : '−') + money(t.amount) });
     }
     for (const p of S.payments) {
       const d = debtById(p.debtId), owe = payType(p) !== OWED;
       const what = d ? (d.description || '').replace(/\s*\(.*\)\s*$/, '').replace(/\s+installment$/i, '') : '';
-      items.push({ date: p.date, uid: p.uid, kind: 'payment', dir: owe ? 'out' : 'in', title: d ? d.person + (what ? ' · ' + what : '') : 'Debt payment',
+      items.push({ cat: owe ? (S.settings.debtCategory || 'Debt Payments') : 'Paid back to me', n: num(p.amount), date: p.date, uid: p.uid, kind: 'payment', dir: owe ? 'out' : 'in', title: d ? d.person + (what ? ' · ' + what : '') : 'Debt payment',
         sub: [owe ? 'Debt payment' : 'Paid back to me', p.account, fmtDate(p.date)].filter(Boolean).join(' · '), amt: (owe ? '−' : '+') + money(p.amount) });
     }
     for (const d of S.debts) {
       if (!d.account) continue;
       const owed = d.type === OWED;
-      items.push({ date: d.date, uid: d.uid, kind: 'debt', dir: owed ? 'out' : 'in', title: `${owed ? 'Lent to' : 'Borrowed from'} ${d.person}`,
+      items.push({ cat: 'Loans', n: num(d.amount), date: d.date, uid: d.uid, kind: 'debt', dir: owed ? 'out' : 'in', title: `${owed ? 'Lent to' : 'Borrowed from'} ${d.person}`,
         sub: [d.description, d.account, fmtDate(d.date)].filter(Boolean).join(' · '), amt: (owed ? '−' : '+') + money(d.amount) });
     }
     for (const t of S.transfers) {
-      items.push({ date: t.date, uid: t.uid, kind: 'transfer', dir: 'move', title: `${t.from} → ${t.to}`, sub: ['Transfer', fmtDate(t.date)].join(' · '), amt: money(t.amount) });
+      items.push({ cat: 'Transfers', n: num(t.amount), date: t.date, uid: t.uid, kind: 'transfer', dir: 'move', title: `${t.from} → ${t.to}`, sub: ['Transfer', fmtDate(t.date)].join(' · '), amt: money(t.amount) });
     }
     items.sort((x, y) => (y.date || '').localeCompare(x.date || '') || y.uid - x.uid);
-    return items.slice(0, limit);
+    return limit ? items.slice(0, limit) : items;
+  }
+
+  // ----- Recent transactions with a month picker + category filter -----
+  function recentSection() {
+    const nowYm = todayStr().slice(0, 7);
+    const ym = UI.recMonth && UI.recMonth <= nowYm ? UI.recMonth : nowYm;
+    const month = recentItems().filter((r) => (r.date || '').slice(0, 7) === ym);
+    const counts = {};
+    for (const r of month) counts[r.cat] = (counts[r.cat] || 0) + 1;
+    const cats = Object.keys(counts).sort((a, b) => counts[b] - counts[a] || a.localeCompare(b));
+    const cat = UI.recCat && counts[UI.recCat] ? UI.recCat : '';
+    const list = cat ? month.filter((r) => r.cat === cat) : month;
+    const LIMIT = 8, shown = UI.recAll ? list : list.slice(0, LIMIT);
+    const tin = sum(list.filter((r) => r.dir === 'in'), (r) => r.n), tout = sum(list.filter((r) => r.dir === 'out'), (r) => r.n);
+    const chip = (key, label, n) => `<button type="button" class="fchip${key === cat ? ' on' : ''}" data-act="recCat" data-v="${esc(key)}" aria-pressed="${key === cat}">${esc(label)}<span>${n}</span></button>`;
+    return `<div class="sec-head rec-head"><h2>Transactions</h2>
+        <div class="month-nav" role="group" aria-label="Month">
+          <button type="button" class="icon-btn flat sm" data-act="recMonth" data-d="-1" aria-label="Previous month"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+          <b>${esc(monthLabel(ym).replace(/^(\w{3})\w*/, '$1'))}</b>
+          <button type="button" class="icon-btn flat sm" data-act="recMonth" data-d="1" aria-label="Next month"${ym >= nowYm ? ' disabled' : ''}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        </div></div>
+      ${month.length ? `<div class="fchips" role="group" aria-label="Filter by category">${chip('', 'All', month.length)}${cats.map((c) => chip(c, c, counts[c])).join('')}</div>` : ''}
+      <div class="card pad0">
+        ${list.length ? `<div class="rec-sum small muted"><span>${list.length} item${list.length === 1 ? '' : 's'}${cat ? ' in ' + esc(cat) : ''}</span><span>${tin ? `<b class="in">+${secret(money(tin))}</b>` : ''}${tin && tout ? ' · ' : ''}${tout ? `<b>−${secret(money(tout))}</b>` : ''}</span></div>` : ''}
+        <div class="tx-list">
+        ${shown.length ? shown.map((r, i) => `<div class="tx-item" style="--i:${i}" data-edit="${r.kind}" data-uid="${r.uid}" tabindex="0" role="button">
+            <span class="tx-ico ${r.dir === 'out' ? 'out' : ''}">${ICON[r.dir]}</span>
+            <span class="tx-main"><b>${esc(r.title)}</b><span>${esc(r.sub)}</span></span>
+            <span class="tx-amt">${esc(r.amt)}</span>
+          </div>`).join('') : `<p class="empty">Nothing logged in ${esc(monthLabel(ym))}.</p>`}
+        </div>
+        ${list.length > LIMIT ? `<button type="button" class="rec-more" data-act="recAll">${UI.recAll ? 'Show less' : `Show all ${list.length}`}</button>` : ''}
+      </div>`;
+  }
+  function refreshRecent() {
+    const el = document.getElementById('recentSec');
+    if (!el) return;
+    el.classList.add('no-anim'); // changing a filter shouldn't replay the page's entrance animation
+    el.innerHTML = recentSection();
   }
   const ICON = {
     out: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7M9 7h8v8"/></svg>',
@@ -448,7 +487,6 @@
     const people = Object.entries(t.people).filter(([, p]) => Math.abs(p.owe) > 0.004 || Math.abs(p.me) > 0.004);
     const accts = S.accounts.map((a) => ({ a, bal: accountCalc(a).current })).sort((x, y) => y.bal - x.bal);
     const dots = Math.min(5, Math.max(1, Math.ceil((accts.length + 1) / 2)));
-    const recent = recentItems(6);
 
     return `
       ${overdue.length ? `<div class="alert"><b>${overdue.length} overdue:</b> ${overdue.map((d) => esc(debtLabel(d))).join(', ')}</div>` : ''}
@@ -477,16 +515,7 @@
 
       <div class="charts">${chartCard('e')}${chartCard('a')}</div>
 
-      <section>
-        <div class="sec-head"><h2>Recent transactions</h2><button class="link" data-act="goBudget">See all</button></div>
-        <div class="card pad0"><div class="tx-list">
-          ${recent.length ? recent.map((r, i) => `<div class="tx-item" style="--i:${i}" data-edit="${r.kind}" data-uid="${r.uid}" tabindex="0" role="button">
-            <span class="tx-ico ${r.dir === 'out' ? 'out' : ''}">${ICON[r.dir]}</span>
-            <span class="tx-main"><b>${esc(r.title)}</b><span>${esc(r.sub)}</span></span>
-            <span class="tx-amt">${esc(r.amt)}</span>
-          </div>`).join('') : '<p class="empty">Nothing logged yet.</p>'}
-        </div></div>
-      </section>
+      <section id="recentSec">${recentSection()}</section>
 
       <section class="cols">
         <div class="card">
@@ -2297,7 +2326,10 @@
     nextMonth: () => { UI.month = shiftMonth(UI.month, 1); saveUI(); render(); },
     toggleHide: () => { UI.hideMoney = !UI.hideMoney; saveUI(); render(); },
     togglePaid: () => { UI.showPaid = !UI.showPaid; saveUI(); render(); },
-    addTx: () => { closeAddMenu(); editTx(); }, statement: () => editStatement(), chartPick: (el) => chartPick(el), openLog: () => { UI.tab = 'history'; UI.logAcct = ''; saveUI(); render(); window.scrollTo(0, 0); }, undoLog: (el) => undoLog(el.dataset.g), addMenu: () => { addMenuOpen = !addMenuOpen; renderAddMenu(); }, menuAdd: (el) => { const f = ACTIONS[el.dataset.what]; closeAddMenu(); if (f) f(el); }, scanCamera: () => pickReceipt(true), scanUpload: () => pickReceipt(false), recordInterest: (el) => recordInterest(el.dataset.uid), addDebt: () => editDebt(), addPayment: () => editPayment(), addAccount: () => editAccount(),
+    addTx: () => { closeAddMenu(); editTx(); }, statement: () => editStatement(), chartPick: (el) => chartPick(el), openLog: () => { UI.tab = 'history'; UI.logAcct = ''; saveUI(); render(); window.scrollTo(0, 0); }, undoLog: (el) => undoLog(el.dataset.g), addMenu: () => { addMenuOpen = !addMenuOpen; renderAddMenu(); }, recMonth: (el) => { const now = todayStr().slice(0, 7); const cur = UI.recMonth && UI.recMonth <= now ? UI.recMonth : now; const nx = shiftMonth(cur, +el.dataset.d); if (nx > now) return; UI.recMonth = nx; UI.recCat = ''; UI.recAll = false; saveUI(); refreshRecent(); },
+    recCat: (el) => { UI.recCat = UI.recCat === el.dataset.v ? '' : el.dataset.v; UI.recAll = false; saveUI(); refreshRecent(); },
+    recAll: () => { UI.recAll = !UI.recAll; refreshRecent(); },
+    menuAdd: (el) => { const f = ACTIONS[el.dataset.what]; closeAddMenu(); if (f) f(el); }, scanCamera: () => pickReceipt(true), scanUpload: () => pickReceipt(false), recordInterest: (el) => recordInterest(el.dataset.uid), addDebt: () => editDebt(), addPayment: () => editPayment(), addAccount: () => editAccount(),
     addTransfer: () => editTransfer(), addCategory: () => editCategory(),
     toggleTheme: () => setTheme(isDark() ? 'light' : 'dark'),
     setTheme: (el) => setTheme(el.dataset.v),
@@ -2351,6 +2383,7 @@
   }, true);
 
   load();
+  UI.recMonth = ''; UI.recCat = ''; UI.recAll = false; // transactions open on the current month each visit
   // post any end-of-month interest that is due (after the cloud copy is loaded, so devices don't clash)
   function runAuto() {
     const n = autoInterest();
