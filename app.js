@@ -606,7 +606,7 @@
     const paidN = list.filter((x) => x.paid).length;
     const paidAmt = list.filter((x) => x.paid).reduce((a, x) => a + x.amount, 0);
     return `<section class="card bills">
-      <div class="sec-head" style="margin-bottom:6px"><h2>Upcoming bills</h2><button class="link" data-act="addBill">+ Add bill</button></div>
+      <div class="sec-head" style="margin-bottom:6px"><h2>Upcoming bills</h2><span class="sec-links"><button class="link" data-act="calendarAdd">Add to calendar</button><button class="link" data-act="addBill">+ Add bill</button></span></div>
       ${list.length ? `<div class="bills-sum"><span>Due this month <b>${money(total)}</b></span><span>Paid <b>${paidN} of ${list.length}</b></span></div>
       ${bar(pct(paidAmt, total))}
       <div class="bill-list">${list.map((x, i) => `<div class="bill ${x.state}" style="--i:${i}" data-act="billTap" data-kind="${x.kind}" data-uid="${x.id}" data-due="${x.due}" tabindex="0" role="button">
@@ -1446,7 +1446,8 @@
   const APP_ICO = '<img src="assets/icon-192.png" width="48" height="48" alt="">';
   // shortcuts from the app icon (long-press): ?action=add or ?action=scan
   function runLaunchAction() {
-    const q = new URLSearchParams(location.search), a = q.get('action');
+    const q = new URLSearchParams(location.search), a = q.get('action'), tab = q.get('tab');
+    if (tab && VIEWS[tab]) { UI.tab = tab; history.replaceState(null, '', location.pathname); }
     if (!a) return;
     history.replaceState(null, '', location.pathname);
     setTimeout(() => {
@@ -1454,6 +1455,133 @@
       if (a === 'add') editTx();
       else if (a === 'scan') { addMenuOpen = true; renderAddMenu(); if (!window.matchMedia('(max-width: 760px)').matches) toast('Tap Scan receipt to pick a photo.'); }
     }, 600);
+  }
+
+  // ---------- reminders: push notifications + calendar ----------
+  function remindersCard() {
+    const c = window.cloud;
+    const st = c && c.pushStatus ? c.pushStatus() : 'unsupported';
+    const ios = isIOS();
+    let push;
+    if (st === 'on') push = `<div class="rm-row"><span class="rm-dot on"></span><div><b>On for this device</b><div class="small muted">Every day at 8:00 AM if a bill or installment is due within 3 days or overdue.</div></div></div>
+        <div class="btn-row"><button class="btn" data-act="testPush">Show a test</button><button class="btn" data-act="pushOff">Turn off</button></div>`;
+    else if (st === 'off') push = `<div class="small muted">Get a notice at 8:00 AM, 3 days before each bill or installment is due, and when one is overdue. Works even when the app is closed.</div>
+        <button class="btn primary" data-act="pushOn">Turn on notifications</button>`;
+    else if (st === 'needs-install') push = `<div class="small muted">On iPhone, notifications work only in the installed app. Add SAWADA to your Home Screen (see <b>Install the app</b>), open it from there, then turn this on.</div>`;
+    else if (st === 'signed-out') push = `<div class="small muted">Sign in with Google to turn on notifications — the daily reminder is worked out from your cloud copy.</div>`;
+    else if (st === 'blocked') push = `<div class="small muted">Notifications are blocked for SAWADA. ${ios ? 'Open iPhone <b>Settings → Notifications → SAWADA</b> and allow them.' : 'Allow them in your phone\'s <b>Settings → Apps → SAWADA (or Chrome) → Notifications</b>, or tap the lock icon next to the address in the browser.'} Then come back here.</div>`;
+    else if (st === 'not-set-up') push = `<div class="small muted">Notifications aren't set up for this site yet (the Web Push key is missing in firebase-config.js).</div>`;
+    else push = `<div class="small muted">This browser can't show notifications. Use Chrome on Android, or the installed app on iPhone.</div>`;
+    return `<div class="sec-head"><h2>Reminders</h2></div>
+      <section class="card reminders">
+        <div class="rm-block"><div class="rm-title">${ICON_BELL_SM} Phone notifications</div>${push}</div>
+        <div class="rm-block"><div class="rm-title">${ICON_CAL} Calendar</div>
+          <div class="small muted">Put your bills and installment due dates in your phone's calendar, with an alert 3 days before. Do it again after you add or change a bill.</div>
+          <div class="btn-row"><button class="btn" data-act="calendarAdd">Add to calendar</button></div></div>
+      </section>`;
+  }
+  const ICON_BELL_SM = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>';
+  async function pushOn(el) {
+    if (el) el.disabled = true;
+    try {
+      await window.cloud.enablePush();
+      toast('Notifications are on. You\'ll get one at 8:00 AM when something is due.');
+    } catch (e) {
+      const m = String(e && e.message || e);
+      if (m === 'blocked') toast('Notifications were blocked. Allow them in your phone settings, then try again.', 6000);
+      else if (m === 'dismissed') toast('Notifications weren\'t allowed.');
+      else { console.error(e); toast('Couldn\'t turn on notifications: ' + m.slice(0, 120), 6000); }
+    }
+    render();
+  }
+  async function testPush() {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const due = notifications().filter((x) => x.left <= REMIND_DAYS);
+      await reg.showNotification(due.length ? (due.length === 1 ? due[0].title : `${due.length} payments due soon`) : 'SAWADA reminders are on', {
+        body: due.length ? due.slice(0, 3).map((x) => x.name + ' · ' + (x.varies ? 'amount varies' : money(x.amount))).join('\n') : 'Nothing is due in the next 3 days. This is how a reminder will look.',
+        icon: 'assets/icon-192.png', badge: 'assets/badge-96.png', tag: 'sawada-test', data: { url: './?tab=budget' },
+      });
+    } catch (e) { toast('Couldn\'t show a test: ' + (e.message || e)); }
+  }
+
+  // calendar file (.ics) with one event per bill / installment plan, alert 3 days before at 8:00 AM
+  function calendarEvents() {
+    const today = todayStr(), evs = [];
+    const monthlyRule = (day) => (day >= 29 ? `FREQ=MONTHLY;BYMONTHDAY=${Array.from({ length: day - 27 }, (_, i) => 28 + i).join(',')};BYSETPOS=-1` : `FREQ=MONTHLY;BYMONTHDAY=${day}`);
+    for (const b of S.bills) {
+      if (!b.date || b.remind === false) continue;
+      let start = b.date, rule = '';
+      if (b.repeat === 'Once') { if (b.date < today) continue; }
+      else {
+        // first upcoming due date
+        let ym = today.slice(0, 7) < b.date.slice(0, 7) ? b.date.slice(0, 7) : today.slice(0, 7);
+        for (let g = 0; g < 14; g++, ym = shiftMonth(ym, 1)) { const d = billDue(b, ym); if (d && d >= shiftMonth(today.slice(0, 7), -1)) { start = d; break; } }
+        rule = b.repeat === 'Yearly' ? 'FREQ=YEARLY' : monthlyRule(+b.date.slice(8, 10));
+      }
+      evs.push({ uid: `bill-${b.uid}`, start, rule, title: `${b.name} — ${b.varies ? 'bill (amount varies)' : money(b.amount)}`, desc: `Bill${b.account ? ' · from ' + b.account : ''}${b.category ? ' · ' + b.category : ''}. From SAWADA Budget Tracker.` });
+    }
+    for (const d of S.debts) {
+      if (d.type === OWED) continue;
+      const c = debtCalc(d);
+      const what = (d.description || '').replace(/\s*\(.*\)\s*$/, '').replace(/\s+installment$/i, '') || d.person;
+      if (c.inst) {
+        const left = c.months - c.monthsPaid;
+        if (left <= 0 || c.balance <= 0.004) continue;
+        const start = installmentDue(d, c.monthsPaid);
+        evs.push({ uid: `debt-${d.uid}`, start, rule: left > 1 ? `${monthlyRule(+d.dueDay || +(d.date || start).slice(8, 10))};COUNT=${left}` : '',
+          title: `${what} — ${money(c.monthly)} installment`, desc: `${d.person} · ${left} payment${left > 1 ? 's' : ''} left. From SAWADA Budget Tracker.` });
+      } else if (d.due && c.balance > 0 && d.due >= today) {
+        evs.push({ uid: `debt-${d.uid}`, start: d.due, rule: '', title: `${what} — ${money(c.balance)} due`, desc: `Debt · ${d.person}. From SAWADA Budget Tracker.` });
+      }
+    }
+    return evs;
+  }
+  function icsText(evs) {
+    const escI = (t) => String(t).replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+    const fold = (line) => { const out = []; let l = line; while (l.length > 74) { out.push(l.slice(0, 74)); l = ' ' + l.slice(74); } out.push(l); return out.join('\r\n'); };
+    const d8 = (s) => s.replace(/-/g, '');
+    const next = (s) => { const [y, m, d] = s.split('-').map(Number); return ymd(new Date(y, m - 1, d + 1)); };
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+    const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//SAWADA//Budget Tracker//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:SAWADA bills'];
+    for (const e of evs) {
+      L.push('BEGIN:VEVENT', `UID:${e.uid}@sawada-budget-tracker`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${d8(e.start)}`, `DTEND;VALUE=DATE:${d8(next(e.start))}`);
+      if (e.rule) L.push(`RRULE:${e.rule}`);
+      L.push(`SUMMARY:${escI(e.title)}`, `DESCRIPTION:${escI(e.desc)}`, 'TRANSP:TRANSPARENT',
+        'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escI(e.title)}`, 'TRIGGER:-P2DT16H', 'END:VALARM', 'END:VEVENT');
+    }
+    L.push('END:VCALENDAR');
+    return L.map(fold).join('\r\n') + '\r\n';
+  }
+  function gcalLink(e) {
+    const d8 = (s) => s.replace(/-/g, '');
+    const [y, m, d] = e.start.split('-').map(Number);
+    const q = new URLSearchParams({ action: 'TEMPLATE', text: e.title, dates: `${d8(e.start)}/${d8(ymd(new Date(y, m - 1, d + 1)))}`, details: e.desc });
+    if (e.rule) q.set('recur', 'RRULE:' + e.rule);
+    return 'https://calendar.google.com/calendar/render?' + q.toString();
+  }
+  function calendarAdd() {
+    const evs = calendarEvents();
+    if (!evs.length) { toast('No bills or installments to add yet. Add a bill first.'); return; }
+    const blob = new Blob([icsText(evs)], { type: 'text/calendar' });
+    const url = URL.createObjectURL(blob);
+    const download = () => { const a = document.createElement('a'); a.href = url; a.download = 'SAWADA-bills.ics'; document.body.appendChild(a); a.click(); a.remove(); };
+    const android = /Android/i.test(navigator.userAgent);
+    if (!android && !window.matchMedia('(pointer:coarse)').matches) { download(); toast('Calendar file downloaded — open it to add the reminders.'); return; }
+    const opts = [];
+    if (android) {
+      form.innerHTML = `<h2>Add to Google Calendar</h2>
+        <p class="muted small" style="margin:0">Tap each one and press <b>Save</b> in Google Calendar. Repeating bills repeat automatically. Set the alert to 3 days before if your calendar asks.</p>
+        <div class="cal-list">${evs.map((e) => `<a class="cal-item" href="${esc(gcalLink(e))}" target="_blank" rel="noopener"><span><b>${esc(e.title)}</b><span class="small muted">${esc(fmtDate(e.start))}${e.rule ? ' · repeats' : ''}</span></span><span class="cal-add">Add</span></a>`).join('')}</div>
+        <div class="actions"><button type="button" class="btn" data-dlg="ics">Download calendar file</button><span class="sp"></span><button type="button" class="btn primary" data-dlg="cancel">Done</button></div>`;
+      form.onsubmit = (ev) => ev.preventDefault(); form.onchange = form.oninput = null;
+      form.onclick = (ev) => { if (ev.target.closest('[data-dlg=cancel]')) dlg.close(); if (ev.target.closest('[data-dlg=ics]')) download(); };
+      if (!dlg.open) dlg.showModal();
+      return;
+    }
+    // iPhone: Safari opens the file and offers "Add All"
+    opts.push({ label: 'Add to Calendar', primary: true, fn: () => { download(); } });
+    choose('Add to your calendar', `${evs.length} reminder${evs.length > 1 ? 's' : ''} with an alert 3 days before. On the next screen tap <b>Add All</b>.`, opts.concat([{ label: 'Cancel', fn: () => {} }]));
   }
 
   function logCard() {
@@ -1468,6 +1596,7 @@
       <section>
         ${cloudCard()}
         ${installCard()}
+        ${remindersCard()}
         ${logCard()}
         <div class="sec-head"><h2>Your data</h2></div>
         <div class="card">
@@ -2359,6 +2488,7 @@
     addTx: () => { closeAddMenu(); editTx(); }, statement: () => editStatement(), chartPick: (el) => chartPick(el), openLog: () => { UI.tab = 'history'; UI.logAcct = ''; saveUI(); render(); window.scrollTo(0, 0); }, undoLog: (el) => undoLog(el.dataset.g), addMenu: () => { addMenuOpen = !addMenuOpen; renderAddMenu(); }, recMonth: (el) => { const now = todayStr().slice(0, 7); const cur = UI.recMonth && UI.recMonth <= now ? UI.recMonth : now; const nx = shiftMonth(cur, +el.dataset.d); if (nx > now) return; UI.recMonth = nx; UI.recCat = ''; UI.recAll = false; saveUI(); refreshRecent(); },
     recCat: (el) => { UI.recCat = UI.recCat === el.dataset.v ? '' : el.dataset.v; UI.recAll = false; saveUI(); refreshRecent(); },
     recAll: () => { UI.recAll = !UI.recAll; refreshRecent(); },
+    pushOn: (el) => pushOn(el), pushOff: async () => { await window.cloud.disablePush(); toast('Notifications are off for this device.'); render(); }, testPush: () => testPush(), calendarAdd: () => calendarAdd(),
     installApp: async () => { if (!installEvt) return; installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); installEvt = null; if (r && r.outcome === 'accepted') toast('Installing…'); render(); },
     menuAdd: (el) => { const f = ACTIONS[el.dataset.what]; closeAddMenu(); if (f) f(el); }, scanCamera: () => pickReceipt(true), scanUpload: () => pickReceipt(false), recordInterest: (el) => recordInterest(el.dataset.uid), addDebt: () => editDebt(), addPayment: () => editPayment(), addAccount: () => editAccount(),
     addTransfer: () => editTransfer(), addCategory: () => editCategory(),
@@ -2427,7 +2557,7 @@
 
   // exposed for testing in the browser console
   window.tracker = {
-    get state() { return S; }, runAuto, totals, monthTotals, accountCalc, debtCalc, hasData, render, toast, choose,
+    get state() { return S; }, debugNotes: () => notifications().filter((x) => x.left <= REMIND_DAYS).map((x) => `${x.kind}:${x.id}:${x.due}`), runAuto, totals, monthTotals, accountCalc, debtCalc, hasData, render, toast, choose,
     // used by cloud.js
     replace(data, opts) { S = normalize(data); save(opts); render(); },
     signedIn() { if (UI.localOnly) { UI.localOnly = false; saveUI(); } },

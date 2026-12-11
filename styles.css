@@ -699,3 +699,20 @@ input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 .inst-body { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .inst-body .btn { margin-top: 6px; }
 .inst-steps { margin: 4px 0 0; padding-left: 18px; line-height: 1.7; }
+
+/* ---------- reminders (push + calendar) ---------- */
+.reminders { display: flex; flex-direction: column; gap: 18px; }
+.rm-block { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.rm-block + .rm-block { border-top: 1px solid var(--border); padding-top: 16px; }
+.rm-title { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.rm-title svg { color: var(--red); }
+.rm-row { display: flex; gap: 10px; align-items: flex-start; }
+.rm-dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 6px; flex: none; background: var(--border); }
+.rm-dot.on { background: #1baf7a; box-shadow: 0 0 0 4px rgba(27, 175, 122, .18); }
+.rm-block .btn-row { margin: 4px 0 0; }
+.sec-links { display: inline-flex; gap: 14px; }
+.cal-list { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow-y: auto; }
+.cal-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; color: var(--text); text-decoration: none; }
+.cal-item > span:first-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cal-item b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-add { color: var(--red-text); font-weight: 500; flex: none; }

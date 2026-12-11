@@ -1,11 +1,11 @@
 // SAWADA service worker: lets the app open offline and load fast.
 // Pages: network first (so updates show up), falling back to the saved copy offline.
 // App files: served from the saved copy, refreshed in the background.
-const VERSION = 'sawada-v31';
+const VERSION = 'sawada-v32';
 const SHELL = [
-  './', './index.html', './styles.css?v=31', './app.js?v=31', './cloud.js?v=31', './firebase-config.js?v=31',
-  './minipdf.js?v=31', './vendor/jszip.min.js', './manifest.webmanifest',
-  './assets/sawada-logo.png?v=2', './assets/favicon.png?v=2', './assets/icon-192.png', './assets/icon-512.png', './assets/apple-touch-icon.png',
+  './', './index.html', './styles.css?v=32', './app.js?v=32', './cloud.js?v=32', './firebase-config.js?v=32',
+  './minipdf.js?v=32', './vendor/jszip.min.js', './manifest.webmanifest',
+  './assets/sawada-logo.png?v=2', './assets/favicon.png?v=2', './assets/icon-192.png', './assets/icon-512.png', './assets/apple-touch-icon.png', './assets/badge-96.png',
 ];
 
 self.addEventListener('install', (e) => {
@@ -42,5 +42,31 @@ self.addEventListener('fetch', (e) => {
     const hit = await c.match(req);
     const live = fetch(req).then((res) => { if (res && (res.ok || res.type === 'opaque')) c.put(req, res.clone()); return res; }).catch(() => hit);
     return hit || live;
+  }));
+});
+
+// ---------- push reminders ----------
+// The daily job (notify/send.js) sends {title, body, url, tag} through Firebase Cloud Messaging.
+self.addEventListener('push', (e) => {
+  let p = {};
+  try { p = e.data ? e.data.json() : {}; } catch (err) { p = { data: { body: e.data ? e.data.text() : '' } }; }
+  const d = p.data || {}, n = p.notification || {};
+  const title = d.title || n.title || 'SAWADA';
+  e.waitUntil(self.registration.showNotification(title, {
+    body: d.body || n.body || 'You have a payment due soon.',
+    icon: 'assets/icon-192.png',
+    badge: 'assets/badge-96.png',
+    tag: d.tag || 'sawada-due',
+    renotify: true,
+    data: { url: d.url || './?tab=budget' },
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || './', self.location.href).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    for (const c of list) if (c.url.startsWith(self.registration.scope) && 'focus' in c) { c.navigate(url).catch(() => {}); return c.focus(); }
+    return self.clients.openWindow(url);
   }));
 });

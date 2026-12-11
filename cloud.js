@@ -1,6 +1,6 @@
 // Cloud sync with Firebase: Google sign-in + one private Firestore document per user.
 // The app keeps working offline from the browser copy; this file mirrors it to the cloud.
-import * as cfg from './firebase-config.js?v=31';
+import * as cfg from './firebase-config.js?v=32';
 const { firebaseConfig } = cfg;
 
 // newer SDK first (needed for the receipt scanner); the old one is a safety net for sign-in + sync
@@ -61,7 +61,7 @@ async function start() {
   }
   const { initializeApp } = appMod;
   const { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } = authMod;
-  const { getFirestore, doc, getDoc, setDoc, onSnapshot } = fsMod;
+  const { getFirestore, doc, getDoc, setDoc, deleteDoc, onSnapshot } = fsMod;
 
   const app = initializeApp(firebaseConfig);
   const auth = getAuth(app);
@@ -172,6 +172,53 @@ Rules: "total" is the final amount paid (grand total, after discounts, VAT inclu
     timer = setTimeout(() => upload(json), 700);
   };
 
+  // ---------- push reminders (Firebase Cloud Messaging) ----------
+  // A device that turns reminders on saves its push address in trackers/{uid}/devices/{id}.
+  // A daily job on GitHub (notify/send.js) reads it and sends the reminders.
+  const PUSH_KEY = 'budget-debt-tracker:v1:push';
+  const vapidKey = cfg.vapidKey || '';
+  let msgMod = null;
+  const pushId = async (token) => {
+    const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+    return Array.from(new Uint8Array(h)).slice(0, 16).map((b) => b.toString(16).padStart(2, '0')).join('');
+  };
+  const loadMsg = async () => msgMod || (msgMod = await import(SDK + 'firebase-messaging.js'));
+  // 'unsupported' | 'needs-install' | 'not-set-up' | 'signed-out' | 'blocked' | 'on' | 'off'
+  cloud.pushStatus = () => {
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+    if (!('serviceWorker' in navigator) || !('Notification' in window) || !('PushManager' in window)) return ios && !standalone ? 'needs-install' : 'unsupported';
+    if (!vapidKey || SDK !== SDKS[0]) return 'not-set-up';
+    if (!cloud.user) return 'signed-out';
+    if (Notification.permission === 'denied') return 'blocked';
+    let on = '';
+    try { on = localStorage.getItem(PUSH_KEY) || ''; } catch (e) { /* ignore */ }
+    return on && Notification.permission === 'granted' ? 'on' : 'off';
+  };
+  cloud.enablePush = async () => {
+    const st = cloud.pushStatus();
+    if (st !== 'off' && st !== 'on') throw new Error(st);
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw new Error(perm === 'denied' ? 'blocked' : 'dismissed');
+    const m = await loadMsg();
+    if (!(await m.isSupported())) throw new Error('unsupported');
+    const reg = await navigator.serviceWorker.ready;
+    const token = await m.getToken(m.getMessaging(app), { vapidKey, serviceWorkerRegistration: reg });
+    if (!token) throw new Error('no-token');
+    const id = await pushId(token);
+    await setDoc(doc(db, 'trackers', cloud.user.uid, 'devices', id), {
+      token, at: Date.now(), device: navigator.userAgent.slice(0, 160), days: 3, hour: 8, tz: 'Asia/Manila', enabled: true,
+    });
+    try { localStorage.setItem(PUSH_KEY, id); } catch (e) { /* ignore */ }
+    return true;
+  };
+  cloud.disablePush = async () => {
+    let id = '';
+    try { id = localStorage.getItem(PUSH_KEY) || ''; localStorage.removeItem(PUSH_KEY); } catch (e) { /* ignore */ }
+    if (id && cloud.user) await deleteDoc(doc(db, 'trackers', cloud.user.uid, 'devices', id)).catch(() => {});
+    try { const m = await loadMsg(); await m.deleteToken(m.getMessaging(app)); } catch (e) { /* ignore */ }
+  };
+
   cloud.signIn = async () => {
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
@@ -188,6 +235,7 @@ Rules: "total" is the final amount paid (grand total, after discounts, VAT inclu
   };
 
   async function finishSignOut() {
+    if (cloud.disablePush) await cloud.disablePush().catch(() => {});
     clearTimeout(timer);
     if (unsub) { unsub(); unsub = null; }
     ref = null; lastJson = '';

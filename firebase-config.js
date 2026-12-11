@@ -17,3 +17,8 @@ export const firebaseConfig = {
 export const recaptchaKey = '6LeVzw0uAAAAACKni4FPPjXQ6htNnZxVJcDPaAcs';
 // Gemini models to try, in order (the first one that works on your plan is used).
 export const aiModels = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+
+// ---- Push reminders (Firebase Cloud Messaging) ----
+// Firebase console → Project settings → Cloud Messaging → Web Push certificates → Generate key pair.
+// Paste the "Key pair" (public key) between the quotes. Leave empty and reminders stay off.
+export const vapidKey = '';
