@@ -688,3 +688,14 @@ input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 .rec-more { display: block; width: 100%; border: 0; border-top: 1px solid var(--border); background: transparent; color: var(--red-text); font: inherit; font-size: 14px; font-weight: 500; padding: 14px; cursor: pointer; }
 @media (max-width: 760px) { .fchips { margin: 0 -16px 12px; padding: 2px 16px 4px; } }
 #view.enter .no-anim .tx-item, #view.enter .no-anim .acct { animation: none; }
+
+/* ---------- installed app (full screen under the phone's status bar) ---------- */
+.top { padding-top: env(safe-area-inset-top); }
+.panel { padding-top: env(safe-area-inset-top); }
+@media (max-width: 760px) { .note-panel { top: calc(76px + env(safe-area-inset-top)); } }
+@media (display-mode: standalone) { body { overscroll-behavior-y: none; } }
+.install { display: flex; gap: 14px; align-items: flex-start; }
+.inst-ico img { width: 48px; height: 48px; border-radius: 12px; display: block; }
+.inst-body { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.inst-body .btn { margin-top: 6px; }
+.inst-steps { margin: 4px 0 0; padding-left: 18px; line-height: 1.7; }

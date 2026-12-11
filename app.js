@@ -1427,6 +1427,35 @@
     });
   }
 
+  // ---------- install as an app (PWA) ----------
+  let installEvt = null;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; if (UI.tab === 'settings') render(); });
+  window.addEventListener('appinstalled', () => { installEvt = null; toast('SAWADA is installed. Open it from your home screen.'); if (UI.tab === 'settings') render(); });
+  const isApp = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function installCard() {
+    if (isApp()) return `<div class="sec-head"><h2>App</h2></div><section class="card install ok"><span class="inst-ico">${APP_ICO}</span><div><b>You're using the app</b><div class="small muted">It opens from your home screen and works offline. Changes sync when you're back online.</div></div></section>`;
+    let how;
+    if (installEvt) how = `<button class="btn primary" data-act="installApp">Install app</button>`;
+    else if (isIOS()) how = `<ol class="inst-steps small"><li>Open this site in <b>Safari</b>.</li><li>Tap the <b>Share</b> button <span aria-hidden="true">(□↑)</span>.</li><li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol>`;
+    else how = `<div class="small muted">In Chrome or Edge, open the browser menu (⋮) and choose <b>Install app</b> or <b>Add to Home screen</b>.</div>`;
+    return `<div class="sec-head"><h2>Install the app</h2></div>
+      <section class="card install"><span class="inst-ico">${APP_ICO}</span><div class="inst-body"><b>Put SAWADA on your home screen</b>
+        <div class="small muted">Opens full screen like a normal app, with its own icon, and works offline.</div>${how}</div></section>`;
+  }
+  const APP_ICO = '<img src="assets/icon-192.png" width="48" height="48" alt="">';
+  // shortcuts from the app icon (long-press): ?action=add or ?action=scan
+  function runLaunchAction() {
+    const q = new URLSearchParams(location.search), a = q.get('action');
+    if (!a) return;
+    history.replaceState(null, '', location.pathname);
+    setTimeout(() => {
+      if (gateState()) return;
+      if (a === 'add') editTx();
+      else if (a === 'scan') { addMenuOpen = true; renderAddMenu(); if (!window.matchMedia('(max-width: 760px)').matches) toast('Tap Scan receipt to pick a photo.'); }
+    }, 600);
+  }
+
   function logCard() {
     const recent = (S.log || []).slice(0, 3);
     return `<div class="sec-head"><h2>Action log</h2><button class="link" data-act="openLog">See all</button></div>
@@ -1438,6 +1467,7 @@
     return `
       <section>
         ${cloudCard()}
+        ${installCard()}
         ${logCard()}
         <div class="sec-head"><h2>Your data</h2></div>
         <div class="card">
@@ -2329,6 +2359,7 @@
     addTx: () => { closeAddMenu(); editTx(); }, statement: () => editStatement(), chartPick: (el) => chartPick(el), openLog: () => { UI.tab = 'history'; UI.logAcct = ''; saveUI(); render(); window.scrollTo(0, 0); }, undoLog: (el) => undoLog(el.dataset.g), addMenu: () => { addMenuOpen = !addMenuOpen; renderAddMenu(); }, recMonth: (el) => { const now = todayStr().slice(0, 7); const cur = UI.recMonth && UI.recMonth <= now ? UI.recMonth : now; const nx = shiftMonth(cur, +el.dataset.d); if (nx > now) return; UI.recMonth = nx; UI.recCat = ''; UI.recAll = false; saveUI(); refreshRecent(); },
     recCat: (el) => { UI.recCat = UI.recCat === el.dataset.v ? '' : el.dataset.v; UI.recAll = false; saveUI(); refreshRecent(); },
     recAll: () => { UI.recAll = !UI.recAll; refreshRecent(); },
+    installApp: async () => { if (!installEvt) return; installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); installEvt = null; if (r && r.outcome === 'accepted') toast('Installing…'); render(); },
     menuAdd: (el) => { const f = ACTIONS[el.dataset.what]; closeAddMenu(); if (f) f(el); }, scanCamera: () => pickReceipt(true), scanUpload: () => pickReceipt(false), recordInterest: (el) => recordInterest(el.dataset.uid), addDebt: () => editDebt(), addPayment: () => editPayment(), addAccount: () => editAccount(),
     addTransfer: () => editTransfer(), addCategory: () => editCategory(),
     toggleTheme: () => setTheme(isDark() ? 'light' : 'dark'),
@@ -2383,6 +2414,7 @@
   }, true);
 
   load();
+  runLaunchAction();
   UI.recMonth = ''; UI.recCat = ''; UI.recAll = false; // transactions open on the current month each visit
   // post any end-of-month interest that is due (after the cloud copy is loaded, so devices don't clash)
   function runAuto() {

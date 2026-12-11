@@ -2,16 +2,21 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SAWADA. Budget Tracker</title>
 <meta name="description" content="Personal budget, accounts and debt tracker. Your data stays in your browser.">
 <meta name="theme-color" content="#0E1520">
 <link rel="icon" type="image/png" href="assets/favicon.png?v=2">
-<link rel="apple-touch-icon" href="assets/sawada-logo.png?v=2">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SAWADA">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=30">
+<link rel="stylesheet" href="styles.css?v=31">
 <script>
   // set the theme before the page draws, so it never flashes the wrong colors
   (function () {
@@ -97,8 +102,14 @@
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="vendor/jszip.min.js" defer></script>
-<script src="minipdf.js?v=30" defer></script>
-<script src="app.js?v=30" defer></script>
-<script type="module" src="cloud.js?v=30"></script>
+<script src="minipdf.js?v=31" defer></script>
+<script src="app.js?v=31" defer></script>
+<script type="module" src="cloud.js?v=31"></script>
+<script>
+  // installable app: keep the app files on the phone so it opens offline
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+  }
+</script>
 </body>
 </html>
