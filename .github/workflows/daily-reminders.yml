@@ -1,0 +1,34 @@
+name: Daily reminders
+
+on:
+  schedule:
+    - cron: '0 0 * * *'   # 00:00 UTC = 8:00 AM in Manila (GitHub may start it a few minutes late)
+  workflow_dispatch:
+    inputs:
+      test:
+        description: 'Send a test notification to every device that turned reminders on'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install Firebase Admin
+        working-directory: notify
+        run: npm install --no-audit --no-fund --no-save firebase-admin@13
+      - name: Send reminders
+        working-directory: notify
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          TEST_PUSH: ${{ github.event.inputs.test }}
+          TZ: Asia/Manila
+        run: node send.js
