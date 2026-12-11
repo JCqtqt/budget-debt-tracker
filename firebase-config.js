@@ -21,4 +21,4 @@ export const aiModels = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.5-fla
 // ---- Push reminders (Firebase Cloud Messaging) ----
 // Firebase console → Project settings → Cloud Messaging → Web Push certificates → Generate key pair.
 // Paste the "Key pair" (public key) between the quotes. Leave empty and reminders stay off.
-export const vapidKey = '';
+export const vapidKey = 'BOPhgZdnb-9R7vBKGOAlF3CmJEOgY4nie9sNEQ1JxgZsR-shByn2F48Gz6kmS32GkvpXC-RU40uSTRMm-dwC8LA';

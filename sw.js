@@ -1,10 +1,10 @@
 // SAWADA service worker: lets the app open offline and load fast.
 // Pages: network first (so updates show up), falling back to the saved copy offline.
 // App files: served from the saved copy, refreshed in the background.
-const VERSION = 'sawada-v32';
+const VERSION = 'sawada-v33';
 const SHELL = [
-  './', './index.html', './styles.css?v=32', './app.js?v=32', './cloud.js?v=32', './firebase-config.js?v=32',
-  './minipdf.js?v=32', './vendor/jszip.min.js', './manifest.webmanifest',
+  './', './index.html', './styles.css?v=33', './app.js?v=33', './cloud.js?v=33', './firebase-config.js?v=33',
+  './minipdf.js?v=33', './vendor/jszip.min.js', './manifest.webmanifest',
   './assets/sawada-logo.png?v=2', './assets/favicon.png?v=2', './assets/icon-192.png', './assets/icon-512.png', './assets/apple-touch-icon.png', './assets/badge-96.png',
 ];
 
